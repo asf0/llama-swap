@@ -141,6 +141,8 @@ Grants only add: a key can never have less than its roles.
 
 - `inference` and `upstream` do nothing without a `model` grant. `/v1/models`
   lists only the models the key's `model` grants match.
+- `operator` alone does not load a model: `POST /api/models/load/<model>`
+  also needs a `model` grant matching it, and answers 403 without one.
 - In a `model` pattern, `*` matches within one `/`-separated part and `**`
   across parts. It is checked against the model's real ID after aliases,
   selectors and profiles are applied. Peer models are checked as

@@ -54,6 +54,7 @@ func TestServer_RouteAccess(t *testing.T) {
 		"GET /running":                       operator,
 		"POST /api/models/unload":            operator,
 		"POST /api/models/unload/{model...}": operator,
+		"POST /api/models/load/{model...}":   operator,
 		"POST /api/models/pause":             operator,
 		"POST /api/models/resume":            operator,
 		"GET /api/profiles":                  operator,

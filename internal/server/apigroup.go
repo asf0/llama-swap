@@ -12,6 +12,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/mostlygeek/llama-swap/internal/auth"
+	"github.com/mostlygeek/llama-swap/internal/auth/grant"
 	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/event"
 	"github.com/mostlygeek/llama-swap/internal/logmon"
@@ -220,6 +222,53 @@ func (s *Server) handleAPIUnloadModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.local.Unload(0, realName)
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte("OK"))
+}
+
+// handleAPILoadModel loads a single named local model by routing a synthetic
+// GET / to it. It returns once the model is ready or the start fails.
+func (s *Server) handleAPILoadModel(w http.ResponseWriter, r *http.Request) {
+	requested := strings.TrimPrefix(r.PathValue("model"), "/")
+	realName, found := s.cfg.RealModelName(requested)
+	if !found {
+		swaputil.SendResponse(w, r, http.StatusNotFound, "model not found")
+		return
+	}
+	if !s.local.Handles(realName) {
+		swaputil.SendResponse(w, r, http.StatusNotFound, "no local server found for requested model")
+		return
+	}
+
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "/", nil)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusInternalServerError, "failed to create load request")
+		return
+	}
+	req = req.WithContext(swaputil.SetContext(req.Context(), swaputil.ReqContextData{
+		Model:    realName,
+		ModelID:  realName,
+		Metadata: make(map[string]string),
+	}))
+
+	if !auth.Has(r, grant.Model(realName)) {
+		swaputil.SendResponse(w, r, http.StatusForbidden, "forbidden: model not allowed: "+realName)
+		return
+	}
+	if s.pause.Paused() {
+		swaputil.SendError(w, r, swaputil.ErrInferencePaused)
+		return
+	}
+
+	dw := &discardResponseWriter{status: http.StatusOK}
+	s.route(dw, req, realName)
+
+	// Judged by process state, as in startPreload: upstreams such as vLLM
+	// answer "/" with 404 while up and serving.
+	if s.local.RunningModels()[realName] != process.StateReady {
+		swaputil.SendResponse(w, r, http.StatusBadGateway, fmt.Sprintf("failed to load model: not ready (status %d)", dw.status))
+		return
+	}
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("OK"))
 }

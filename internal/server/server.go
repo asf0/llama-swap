@@ -557,6 +557,7 @@ func (s *Server) routes() {
 	rt.handleFunc("POST /api/models/unload/{model...}", grant.Operator, s.handleAPIUnloadModel)
 	rt.handleFunc("POST /api/models/pause", grant.Operator, s.handleAPIPause)
 	rt.handleFunc("POST /api/models/resume", grant.Operator, s.handleAPIResume)
+	rt.handleFunc("POST /api/models/load/{model...}", grant.Operator, s.handleAPILoadModel)
 	rt.handleFunc("GET /api/profiles", grant.Operator, s.handleAPIProfiles)
 	rt.handleFunc("PUT /api/profiles/active", grant.Operator, s.handleAPIActiveProfile)
 	rt.handleFunc("POST /api/inflight/{id}/cancel", grant.Operator, s.handleAPICancelInflight)
