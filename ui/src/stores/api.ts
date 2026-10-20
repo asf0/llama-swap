@@ -272,6 +272,7 @@ interface ModelListRecord {
       targets?: string[];
       spillover?: number;
       no_evict?: boolean;
+      uiUrl?: string;
     };
   };
 }
@@ -323,6 +324,7 @@ async function loadPlaygroundModels(request: number): Promise<Model[]> {
           targets: metadata?.targets ?? [],
           spillover: metadata?.spillover,
           noEvict: metadata?.no_evict,
+          uiUrl: metadata?.uiUrl,
         };
       });
     newModels.sort((a, b) => {

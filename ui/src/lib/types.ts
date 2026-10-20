@@ -52,6 +52,8 @@ export interface Model {
   targets?: string[];
   spillover?: number;
   noEvict?: boolean;
+  // URL of the backend's own UI, from the v1/models llamaswap metadata
+  uiUrl?: string;
 }
 
 export interface Profile {
