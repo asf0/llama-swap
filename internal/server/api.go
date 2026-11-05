@@ -239,6 +239,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		if upstream != hint.Unknown {
 			internalMetadata["upstream"] = string(upstream)
 		}
+		if hasServerUI(upstream, id, mc) {
+			internalMetadata["serverUI"] = true
+		}
 		if listModel {
 			data = append(data, newRecord(id, mc.Name, mc.Description, mc.Metadata, caps, status, internalMetadata))
 		}
@@ -253,6 +256,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			}
 			if mc.UiURL != "" {
 				aliasMetadata["uiUrl"] = mc.UiURL
+			}
+			if hasServerUI(upstream, id, mc) {
+				aliasMetadata["serverUI"] = true
 			}
 			data = append(data, newRecord(
 				alias,

@@ -503,7 +503,7 @@ models:
     description: "A thinking model from OpenAI"
 
     # uiUrl: URL of the backend's own web UI, linked from llama-swap
-    # - optional, default: empty (link to /upstream/<model>/ instead)
+    # - optional, default: empty (no link unless the backend serves its own UI)
     # - use an absolute http:// or https:// URL, or a root-relative path
     # - differs from /upstream/<model>/: the backend sees its real root, so
     #   root-absolute asset URLs keep working

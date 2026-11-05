@@ -555,3 +555,110 @@ func TestAPI_ListModelsUpstreamHiddenForDisableAuto(t *testing.T) {
 
 	assert.Empty(t, recordUpstream(t, listModel(t, s)))
 }
+
+// serverUIFlag reads meta.llamaswap.serverUI from a /v1/models record. The
+// second return value is false when the flag is absent.
+func serverUIFlag(t *testing.T, rec modelRecord) (bool, bool) {
+	t.Helper()
+	ls, ok := rec.Meta["llamaswap"].(map[string]any)
+	require.True(t, ok, "%s has no meta.llamaswap", rec.ID)
+	flag, ok := ls["serverUI"].(bool)
+	return flag, ok
+}
+
+func TestAPI_ListModelsServerUIFollowsDetectedUpstream(t *testing.T) {
+	upstream := newCapUpstream(t)
+	mc := config.ModelConfig{
+		// Deliberately not named llama-server: this exercises detection, not
+		// the command fallback.
+		Cmd:     "backend -m vision.gguf",
+		Proxy:   upstream.URL,
+		Aliases: []string{"m-alias"},
+	}
+	s := capServer(t, "m", mc)
+	s.cfg.IncludeAliasesInList = true
+
+	// Before detection the upstream family is unknown, so nothing promises a
+	// UI at the model's root.
+	for _, rec := range listModels(t, s) {
+		_, ok := serverUIFlag(t, rec)
+		assert.False(t, ok, "%s has serverUI before detection", rec.ID)
+	}
+
+	detectAndDeliver(t, s, "m", mc)
+	requireCached(t, s, "m", mc)
+
+	// llama-server ships a web UI, so the model and its aliases get the flag.
+	for _, rec := range listModels(t, s) {
+		flag, ok := serverUIFlag(t, rec)
+		assert.True(t, ok, "%s missing serverUI after detection", rec.ID)
+		assert.True(t, flag, "%s serverUI = false after detection", rec.ID)
+	}
+}
+
+func TestAPI_ListModelsServerUIForLlamaServerCommand(t *testing.T) {
+	mc := config.ModelConfig{Cmd: "llama-server -m model.gguf"}
+	flag, ok := serverUIFlag(t, listModel(t, capServer(t, "m", mc)))
+	assert.True(t, ok, "llama-server command should expose serverUI before detection")
+	assert.True(t, flag)
+}
+
+func TestServer_ModelStatusServerUI(t *testing.T) {
+	tests := []struct {
+		name string
+		cmd  string
+		want bool
+	}{
+		{"llama-server command", "llama-server -m model.gguf", true},
+		{"vllm command", "vllm serve model", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := capServer(t, "m", config.ModelConfig{Cmd: test.cmd})
+			var found bool
+			for _, model := range s.modelStatus() {
+				if model.Id != "m" {
+					continue
+				}
+				found = true
+				assert.Equal(t, test.want, model.ServerUI)
+
+				encoded, err := json.Marshal(model)
+				require.NoError(t, err)
+				if test.want {
+					assert.Contains(t, string(encoded), `"serverUI":true`)
+				} else {
+					assert.NotContains(t, string(encoded), `"serverUI"`)
+				}
+			}
+			assert.True(t, found, "model missing from modelStatus")
+		})
+	}
+}
+
+func TestAPI_ListModelsServerUIAbsentForAPIOnlyServers(t *testing.T) {
+	vllm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"object":"list","data":[{"id":"m","object":"model","owned_by":"vllm","max_model_len":4096}]}`))
+	}))
+	t.Cleanup(vllm.Close)
+
+	mc := config.ModelConfig{Cmd: "vllm serve m", Proxy: vllm.URL}
+	s := capServer(t, "m", mc)
+
+	detectAndDeliver(t, s, "m", mc)
+	requireCached(t, s, "m", mc)
+
+	// vLLM serves an API only: no UI at its root, so no open-model button.
+	_, ok := serverUIFlag(t, listModel(t, s))
+	assert.False(t, ok, "vllm model should not carry serverUI")
+}
+
+func TestAPI_ListModelsServerUIForReservedEndpoints(t *testing.T) {
+	for _, id := range []string{config.ComfyUIModelID, config.AudioCppModelID} {
+		s := capServer(t, id, config.ModelConfig{Cmd: "server --port ${PORT}"})
+		flag, ok := serverUIFlag(t, listModel(t, s))
+		assert.True(t, ok, "%s missing serverUI", id)
+		assert.True(t, flag, "%s serverUI = false", id)
+	}
+}
