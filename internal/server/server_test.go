@@ -7,12 +7,14 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/auth"
+	"github.com/mostlygeek/llama-swap/internal/auth/grant"
 	"github.com/mostlygeek/llama-swap/internal/capcompat"
 	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/docagent"
@@ -44,6 +46,7 @@ type stubRouter struct {
 	loggers       map[string]*logmon.Monitor
 	evictions     map[string]router.Eviction
 	evictionsErr  error
+	logStream     func(http.ResponseWriter, *http.Request, string) bool
 }
 
 func newStubRouter(models []string, response string) *stubRouter {
@@ -58,6 +61,12 @@ func (s *stubRouter) Handles(model string) bool                 { return s.model
 func (s *stubRouter) CatalogStatus() []router.PeerCatalogStatus { return nil }
 func (s *stubRouter) RefreshCatalog(context.Context, string) (bool, error) {
 	return false, nil
+}
+func (s *stubRouter) LogStream(w http.ResponseWriter, r *http.Request, model string) bool {
+	if s.logStream == nil {
+		return false
+	}
+	return s.logStream(w, r, model)
 }
 func (s *stubRouter) Shutdown(_ time.Duration) error { s.shutdownCalls.Add(1); return nil }
 func (s *stubRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -632,6 +641,91 @@ func TestServer_LogStream_UnknownID_Returns400(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status=%d want 400", w.Code)
+	}
+}
+
+func newPeerLogTestServer(t *testing.T, logStream func(http.ResponseWriter, *http.Request, string) bool) *Server {
+	t.Helper()
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+peers:
+  kitchen:
+    proxy: http://kitchen.invalid
+    models: [qwen]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := newStubRouter(nil, "")
+	peer.logStream = logStream
+	s := newTestServerWithConfig(cfg, newStubRouter(nil, ""), peer)
+	t.Cleanup(s.shutdownFn)
+	return s
+}
+
+func TestServer_LogStream_PeerModel(t *testing.T) {
+	var asked []string
+	s := newPeerLogTestServer(t, func(w http.ResponseWriter, r *http.Request, model string) bool {
+		asked = append(asked, model)
+		// The relayed response carries the peer's own headers; the handler
+		// must not have set any before handing over.
+		if ct := w.Header().Get("Content-Type"); ct != "" {
+			t.Errorf("Content-Type already set to %q before the peer answered", ct)
+		}
+		w.Write([]byte("hello from peer"))
+		return true
+	})
+
+	// The bare name resolves to the one peer that serves it.
+	for _, path := range []string{"/logs/stream/kitchen/qwen", "/logs/stream/qwen"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || w.Body.String() != "hello from peer" {
+			t.Fatalf("%s: status=%d body=%q", path, w.Code, w.Body.String())
+		}
+	}
+	if !slices.Equal(asked, []string{"kitchen/qwen", "kitchen/qwen"}) {
+		t.Errorf("peer asked for %q, want kitchen/qwen twice", asked)
+	}
+}
+
+func TestServer_LogStream_PeerModelNeedsGrant(t *testing.T) {
+	s := newPeerLogTestServer(t, func(http.ResponseWriter, *http.Request, string) bool {
+		t.Error("peer log was read without the model's grant")
+		return true
+	})
+
+	id := &auth.Identity{}
+	id.Grants().Set(grant.Model("other"))
+	r := httptest.NewRequest(http.MethodGet, "/logs/stream/kitchen/qwen", nil)
+	r.SetPathValue("logMonitorID", "kitchen/qwen")
+	w := httptest.NewRecorder()
+	s.handleLogStream(w, r.WithContext(auth.NewContext(r.Context(), id)))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", w.Code)
+	}
+}
+
+// A relayed stream must end with the server, or a reload waits out the
+// peer router's shutdown timeout for every open Logs tab.
+func TestServer_LogStream_PeerModelEndsOnShutdown(t *testing.T) {
+	started := make(chan struct{})
+	s := newPeerLogTestServer(t, func(w http.ResponseWriter, r *http.Request, model string) bool {
+		close(started)
+		<-r.Context().Done()
+		return true
+	})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/logs/stream/kitchen/qwen", nil))
+	}()
+	<-started
+	s.shutdownFn()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("relayed peer log stream outlived the server's shutdown")
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"runtime"
 	"sort"
 	"strings"
@@ -25,10 +26,15 @@ var _ PeerRouter = (*Peer)(nil)
 
 type peerMember struct {
 	peerID       string
+	proxyURL     *url.URL
 	reverseProxy *httputil.ReverseProxy
 	transport    *http.Transport
-	tailcat      *tailcat.Client
-	apiKey       string
+	// relayTransport is transport without the response header timeout, for
+	// forward: a load answers only once the model is ready and a log stream
+	// may stay silent, both for longer than an inference request may.
+	relayTransport *http.Transport
+	tailcat        *tailcat.Client
+	apiKey         string
 	// upstream is the provider behind the peer, guessed once from its proxy
 	// host. hint.Unknown when no detection rule matches.
 	upstream hint.Upstream
@@ -167,7 +173,13 @@ func NewPeer(cfg config.Config, logger *logmon.Monitor) (*Peer, error) {
 		}
 
 		pp := &peerMember{
-			peerID:       peerID,
+			peerID:   peerID,
+			proxyURL: peer.ProxyURL,
+			relayTransport: func() *http.Transport {
+				t := peerTransport.Clone()
+				t.ResponseHeaderTimeout = 0
+				return t
+			}(),
 			reverseProxy: reverseProxy,
 			transport:    peerTransport,
 			tailcat:      tailcatClient,
@@ -270,6 +282,7 @@ func (r *Peer) closeTransports(timeout time.Duration) error {
 		go func() {
 			var err error
 			member.transport.CloseIdleConnections()
+			member.relayTransport.CloseIdleConnections()
 			if closeTailcat {
 				if closeErr := member.tailcat.CloseWithTimeout(max(time.Until(deadline), 0)); closeErr != nil {
 					err = fmt.Errorf("peer %s: %w", member.peerID, closeErr)
@@ -290,6 +303,90 @@ func (r *Peer) closeTransports(timeout time.Duration) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// LogStream relays a peer model's process log from the peer's own
+// /logs/stream/<model>, keeping the query string. It reports false when model
+// is not a peer model.
+func (r *Peer) LogStream(w http.ResponseWriter, req *http.Request, model string) bool {
+	member, peerModelID, found := r.route(model)
+	if !found {
+		return false
+	}
+	r.forward(w, req, member, "logs", "stream", peerModelID)
+	return true
+}
+
+// peerEndpoint returns the URL of path under a peer's proxy URL. Each element
+// is one or more "/" separated segments, taken literally: a model ID is
+// escaped, never read as already escaped, and cannot climb out with "..".
+func peerEndpoint(base *url.URL, path ...string) (*url.URL, error) {
+	plain := strings.TrimSuffix(base.Path, "/")
+	escaped := strings.TrimSuffix(base.EscapedPath(), "/")
+	for _, element := range path {
+		for segment := range strings.SplitSeq(element, "/") {
+			if segment == "" || segment == "." || segment == ".." {
+				return nil, fmt.Errorf("invalid path segment %q in %q", segment, element)
+			}
+			plain += "/" + segment
+			escaped += "/" + url.PathEscape(segment)
+		}
+	}
+	u := *base
+	u.Path, u.RawPath = plain, escaped
+	u.RawQuery, u.Fragment = "", ""
+	return &u, nil
+}
+
+// forward relays req to a llama-swap endpoint on the peer, outside the
+// model-routed proxy path. The caller's credentials stay here: the peer gets
+// this instance's API key for it, as its inference requests do.
+func (r *Peer) forward(w http.ResponseWriter, req *http.Request, member *peerMember, path ...string) {
+	if r.shuttingDown.Load() {
+		swaputil.SendError(w, req, fmt.Errorf("peer proxy is shutting down"))
+		return
+	}
+	if member.upstream.Known() && member.upstream != hint.LlamaSwap {
+		swaputil.SendResponse(w, req, http.StatusNotFound, "peer "+member.peerID+" is not a llama-swap")
+		return
+	}
+	target, err := peerEndpoint(member.proxyURL, path...)
+	if err != nil {
+		swaputil.SendResponse(w, req, http.StatusBadRequest, err.Error())
+		return
+	}
+	r.inflight.Add(1)
+	defer r.inflight.Done()
+
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+	defer context.AfterFunc(r.shutdownCtx, cancel)()
+
+	proxy := &httputil.ReverseProxy{
+		Transport: member.relayTransport,
+		// A log stream is a live tail: write each chunk as it arrives.
+		FlushInterval: -1,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			out := *target
+			out.RawQuery = pr.In.URL.RawQuery
+			pr.Out.URL = &out
+			pr.Out.Host = target.Host
+			swaputil.StripBrowserRequestHeaders(pr.Out.Header)
+			pr.Out.Header.Del("Cookie")
+			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Del("x-api-key")
+			if member.apiKey != "" {
+				pr.Out.Header.Set("Authorization", "Bearer "+member.apiKey)
+				pr.Out.Header.Set("x-api-key", member.apiKey)
+			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			swaputil.StripUpstreamCORSHeaders(resp.Header)
+			return nil
+		},
+		ErrorHandler: member.reverseProxy.ErrorHandler,
+	}
+	proxy.ServeHTTP(w, req.WithContext(ctx))
 }
 
 func (r *Peer) ServeHTTP(w http.ResponseWriter, req *http.Request) {

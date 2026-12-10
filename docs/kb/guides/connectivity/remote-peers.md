@@ -4,7 +4,7 @@ summary: Expose models from another llama-swap host or API provider, listed by h
 category: guides
 tags: [peers, remote, networking, discovery, catalog]
 config_keys: [peers, peers.*.proxy, peers.*.apiKey, peers.*.models, peers.*.catalog, peers.*.catalog.path, peers.*.catalog.refresh, peers.*.catalog.limit, peers.*.catalog.transitive]
-updated: 2026-11-21
+updated: 2026-12-10
 ---
 
 # Route to remote peers
@@ -60,6 +60,15 @@ peers:
 - Peers that are themselves llama-swap list their own peers' models and
   aliases. Those are skipped unless `catalog.transitive: true`, so two hosts
   that peer with each other do not loop.
+
+## Peer model logs
+
+When the peer is another llama-swap, the Logs tab of a peer model shows the
+log of the process on the peer. This instance relays
+`GET /logs/stream/<peer>/<model>` to the peer's `/logs/stream/<model>` with
+the peer's `apiKey`. Only the model's own log is relayed; the peer's `proxy`,
+`upstream` and `http` streams stay on the peer. A caller needs the model's
+grant, as for a request routed to it.
 
 ## What goes wrong
 

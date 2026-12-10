@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mostlygeek/llama-swap/internal/auth"
+	"github.com/mostlygeek/llama-swap/internal/auth/grant"
 	"github.com/mostlygeek/llama-swap/internal/chain"
 	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/logmon"
@@ -59,12 +61,6 @@ func (s *Server) getLogger(logMonitorID string) (*logmon.Monitor, error) {
 // handleLogStream tails a log monitor: it writes the history then streams live
 // log data until the client disconnects or the server shuts down.
 func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain")
-	w.Header().Set("Transfer-Encoding", "chunked")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// prevent nginx from buffering streamed logs
-	w.Header().Set("X-Accel-Buffering", "no")
-
 	logMonitorID := strings.TrimPrefix(r.PathValue("logMonitorID"), "/")
 	// Strip a query string if it leaked into the path segment.
 	if idx := strings.Index(logMonitorID, "?"); idx != -1 {
@@ -73,6 +69,10 @@ func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request) {
 
 	logger, err := s.getLogger(logMonitorID)
 	if err != nil {
+		// A peer model's process runs on the peer, and so does its log.
+		if s.servePeerLogStream(w, r, logMonitorID) {
+			return
+		}
 		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -82,6 +82,15 @@ func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request) {
 		swaputil.SendResponse(w, r, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Transfer-Encoding", "chunked")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// prevent nginx from buffering streamed logs
+	w.Header().Set("X-Accel-Buffering", "no")
+	// Send the headers now: an instance relaying this stream for a peer
+	// model waits for them, and a quiet model may log nothing for a while.
+	flusher.Flush()
 
 	_, skipHistory := r.URL.Query()["no-history"]
 	if !skipHistory {
@@ -114,6 +123,28 @@ func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+// servePeerLogStream relays a peer model's log from its peer. It reports
+// false, without writing a response, when model is not a peer model. It needs
+// the model's grant: the log is read on another host under this instance's
+// API key.
+func (s *Server) servePeerLogStream(w http.ResponseWriter, r *http.Request, model string) bool {
+	peerID, modelID, found := s.cfg.ResolvePeerModel(model)
+	if !found {
+		return false
+	}
+	fqn := config.PeerModelFQN(peerID, modelID)
+	if !auth.Has(r, grant.Model(fqn)) {
+		swaputil.SendResponse(w, r, http.StatusForbidden, "forbidden: model not allowed: "+fqn)
+		return true
+	}
+
+	// End the relay when this server shuts down, as a local log stream does.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(s.shutdownCtx, cancel)()
+	return s.peer.LogStream(w, r.WithContext(ctx), fqn)
 }
 
 // requestLogPathSkips lists path prefixes excluded from the access log because

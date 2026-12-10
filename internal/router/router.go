@@ -50,6 +50,11 @@ type PeerRouter interface {
 	// It reports false without fetching when the peer has no model
 	// discovery, and returns ErrPeerNotFound for an unknown peer.
 	RefreshCatalog(ctx context.Context, peerID string) (bool, error)
+
+	// LogStream relays the process log of a peer model from the peer that
+	// runs it. It reports false, without writing a response, when model is
+	// not a peer model.
+	LogStream(w http.ResponseWriter, r *http.Request, model string) bool
 }
 
 // LocalRouter is a Router backed by local processes whose state can be
