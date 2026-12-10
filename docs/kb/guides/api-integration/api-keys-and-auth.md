@@ -149,6 +149,9 @@ Grants only add: a key can never have less than its roles.
   `<peer>/<model>`. `qwen*` matches `qwen-7b` but not `gpu-box/qwen-7b`.
 - Signing in to the web UI needs `operator`. The sign-in form refuses other
   keys with "Access denied".
+- Loading, unloading or reading the log of a peer model needs `operator` and
+  a `model` grant matching `<peer>/<model>`. Unloading a local model and
+  reading its log need only `operator`.
 - The Playground in the web UI needs `operator`, `inference` and a `model`
   grant.
 - Every `name` is required, unique within its list, and may use letters,

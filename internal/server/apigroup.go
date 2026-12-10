@@ -222,10 +222,37 @@ func (s *Server) handleAPIUnloadAll(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"msg": "ok"})
 }
 
-// handleAPIUnloadModel stops a single named local process.
+// peerModelAction hands a load or unload of a peer model to the peer that
+// serves it. It reports false, without writing a response, when requested is
+// not a peer model. Like a request routed to the model, it needs the model's
+// grant: the action runs on another host under this instance's API key.
+func (s *Server) peerModelAction(w http.ResponseWriter, r *http.Request, requested string, action func(http.ResponseWriter, *http.Request, string) bool) bool {
+	peerID, modelID, found := s.cfg.ResolvePeerModel(requested)
+	if !found {
+		return false
+	}
+	fqn := config.PeerModelFQN(peerID, modelID)
+	if !auth.Has(r, grant.Model(fqn)) {
+		swaputil.SendResponse(w, r, http.StatusForbidden, "forbidden: model not allowed: "+fqn)
+		return true
+	}
+
+	// A load answers only once the model is ready; look sooner so the
+	// model shows as starting meanwhile.
+	early := time.AfterFunc(time.Second, s.refreshPeerStates)
+	defer early.Stop()
+	defer s.refreshPeerStates()
+	return action(w, r, fqn)
+}
+
+// handleAPIUnloadModel stops a single named local process, or asks a peer to
+// stop one of its models.
 func (s *Server) handleAPIUnloadModel(w http.ResponseWriter, r *http.Request) {
 	requested := strings.TrimPrefix(r.PathValue("model"), "/")
 	realName, found := s.cfg.RealModelName(requested)
+	if (!found || !s.local.Handles(realName)) && s.peerModelAction(w, r, requested, s.peer.UnloadModel) {
+		return
+	}
 	if !found {
 		swaputil.SendResponse(w, r, http.StatusNotFound, "model not found")
 		return
@@ -240,10 +267,14 @@ func (s *Server) handleAPIUnloadModel(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAPILoadModel loads a single named local model by routing a synthetic
-// GET / to it. It returns once the model is ready or the start fails.
+// GET / to it, or asks a peer to load one of its models. It returns once the
+// model is ready or the start fails.
 func (s *Server) handleAPILoadModel(w http.ResponseWriter, r *http.Request) {
 	requested := strings.TrimPrefix(r.PathValue("model"), "/")
 	realName, found := s.cfg.RealModelName(requested)
+	if (!found || !s.local.Handles(realName)) && s.peerModelAction(w, r, requested, s.peer.LoadModel) {
+		return
+	}
 	if !found {
 		swaputil.SendResponse(w, r, http.StatusNotFound, "model not found")
 		return

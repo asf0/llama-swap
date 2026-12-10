@@ -246,19 +246,19 @@
     {#if model.unlisted}
       <Tag class="px-1.5 text-[0.625rem] uppercase">unlisted</Tag>
     {/if}
-    {#if !model.peerID}
-      {#if modelOpenPath(model)}
-        <a
-          href={modelOpenPath(model)}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-muted-foreground hover:text-foreground"
-          title="Open model UI"
-          aria-label="Open model UI"
-        >
-          <ExternalLink class="size-4" />
-        </a>
-      {/if}
+    {#if !model.peerID && modelOpenPath(model)}
+      <a
+        href={modelOpenPath(model)}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-muted-foreground hover:text-foreground"
+        title="Open model UI"
+        aria-label="Open model UI"
+      >
+        <ExternalLink class="size-4" />
+      </a>
+    {/if}
+    {#if hasState(model)}
       <ModelLoadButton {model} />
     {/if}
     {#if percent !== undefined}
@@ -478,7 +478,7 @@
                       use:link
                       class="min-w-0 flex-1 truncate text-sm hover:text-foreground hover:underline"
                     >{target}</a>
-                    {#if active && !targetModel.peerID}
+                    {#if active && hasState(targetModel)}
                       <ModelLoadButton model={targetModel} />
                     {/if}
                   {:else}

@@ -1,11 +1,17 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/mostlygeek/llama-swap/internal/auth"
+	"github.com/mostlygeek/llama-swap/internal/auth/grant"
 	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/event"
 	"github.com/mostlygeek/llama-swap/internal/router"
@@ -123,4 +129,108 @@ func TestServer_PeerStates_NoPeersNoPolling(t *testing.T) {
 	release := s.watchPeerStates()
 	time.Sleep(20 * time.Millisecond)
 	release()
+}
+
+func newPeerActionTestServer(t *testing.T) (*Server, *stubRouter, *[]string) {
+	t.Helper()
+	cfg, err := config.LoadConfigFromReader(strings.NewReader(`
+models:
+  local:
+    proxy: http://127.0.0.1:9999
+peers:
+  kitchen:
+    proxy: http://kitchen.invalid
+    models: [org/qwen]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	peer := newStubRouter(nil, "")
+	peer.peerAction = func(action string, w http.ResponseWriter, r *http.Request, model string) bool {
+		calls = append(calls, action+" "+model)
+		w.Write([]byte("peer says OK"))
+		return true
+	}
+	local := newStubRouter([]string{"local"}, "")
+	s := newTestServerWithConfig(cfg, local, peer)
+	t.Cleanup(s.shutdownFn)
+	return s, local, &calls
+}
+
+func TestServer_PeerModelLoadAndUnload(t *testing.T) {
+	s, local, calls := newPeerActionTestServer(t)
+
+	for _, path := range []string{
+		"/api/models/load/kitchen/org/qwen",
+		"/api/models/load/kitchen%2Forg%2Fqwen",
+		"/api/models/unload/kitchen/org/qwen",
+		// The bare name resolves to the one peer that serves it.
+		"/api/models/unload/org/qwen",
+	} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+		if w.Code != http.StatusOK || w.Body.String() != "peer says OK" {
+			t.Errorf("%s: response = %d %q, want the peer's answer", path, w.Code, w.Body.String())
+		}
+	}
+	want := []string{"load kitchen/org/qwen", "load kitchen/org/qwen", "unload kitchen/org/qwen", "unload kitchen/org/qwen"}
+	if !slices.Equal(*calls, want) {
+		t.Errorf("peer calls = %q, want %q", *calls, want)
+	}
+	if local.unloadCalls.Load() != 0 {
+		t.Error("a peer unload reached the local router")
+	}
+}
+
+func TestServer_PeerModelAction_LocalModelStaysLocal(t *testing.T) {
+	s, local, calls := newPeerActionTestServer(t)
+
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/models/unload/local", nil))
+	if w.Code != http.StatusOK || local.unloadCalls.Load() != 1 {
+		t.Errorf("local unload: status = %d, local calls = %d", w.Code, local.unloadCalls.Load())
+	}
+	if len(*calls) != 0 {
+		t.Errorf("local model was sent to a peer: %q", *calls)
+	}
+
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/models/load/nope", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("unknown model: status = %d, want 404", w.Code)
+	}
+}
+
+func TestServer_PeerModelAction_NeedsModelGrant(t *testing.T) {
+	s, _, calls := newPeerActionTestServer(t)
+
+	request := func(g grant.Grant) *http.Request {
+		id := &auth.Identity{}
+		id.Grants().Set(g)
+		r := httptest.NewRequest(http.MethodPost, "/api/models/load/org/qwen", nil)
+		r.SetPathValue("model", "org/qwen")
+		return r.WithContext(auth.NewContext(r.Context(), id))
+	}
+
+	w := httptest.NewRecorder()
+	s.handleAPILoadModel(w, request(grant.Model("local")))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("load without the grant: status = %d, want 403", w.Code)
+	}
+	w = httptest.NewRecorder()
+	s.handleAPIUnloadModel(w, request(grant.Model("local")))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("unload without the grant: status = %d, want 403", w.Code)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("peer was called without the grant: %q", *calls)
+	}
+
+	// The grant is checked against the qualified name, whichever name was used.
+	w = httptest.NewRecorder()
+	s.handleAPILoadModel(w, request(grant.Model("kitchen/**")))
+	if w.Code != http.StatusOK || len(*calls) != 1 {
+		t.Errorf("load with the grant: status = %d, calls = %q", w.Code, *calls)
+	}
 }

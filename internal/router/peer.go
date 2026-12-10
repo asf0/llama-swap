@@ -320,6 +320,27 @@ func (r *Peer) LogStream(w http.ResponseWriter, req *http.Request, model string)
 	return true
 }
 
+// LoadModel asks the peer that serves model to load it, through the peer's
+// own POST /api/models/load/<model>, and relays the answer. It reports false
+// when model is not a peer model.
+func (r *Peer) LoadModel(w http.ResponseWriter, req *http.Request, model string) bool {
+	return r.modelAction(w, req, model, "load")
+}
+
+// UnloadModel is LoadModel for the peer's POST /api/models/unload/<model>.
+func (r *Peer) UnloadModel(w http.ResponseWriter, req *http.Request, model string) bool {
+	return r.modelAction(w, req, model, "unload")
+}
+
+func (r *Peer) modelAction(w http.ResponseWriter, req *http.Request, model, action string) bool {
+	member, peerModelID, found := r.route(model)
+	if !found {
+		return false
+	}
+	r.forward(w, req, member, "api", "models", action, peerModelID)
+	return true
+}
+
 // peerEndpoint returns the URL of path under a peer's proxy URL. Each element
 // is one or more "/" separated segments, taken literally: a model ID is
 // escaped, never read as already escaped, and cannot climb out with "..".

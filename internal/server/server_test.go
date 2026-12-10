@@ -48,6 +48,7 @@ type stubRouter struct {
 	evictionsErr  error
 	logStream     func(http.ResponseWriter, *http.Request, string) bool
 	modelStates   func() map[string]router.PeerModelState
+	peerAction    func(action string, w http.ResponseWriter, r *http.Request, model string) bool
 }
 
 func newStubRouter(models []string, response string) *stubRouter {
@@ -74,6 +75,12 @@ func (s *stubRouter) ModelStates(context.Context) map[string]router.PeerModelSta
 		return nil
 	}
 	return s.modelStates()
+}
+func (s *stubRouter) LoadModel(w http.ResponseWriter, r *http.Request, model string) bool {
+	return s.peerAction != nil && s.peerAction("load", w, r, model)
+}
+func (s *stubRouter) UnloadModel(w http.ResponseWriter, r *http.Request, model string) bool {
+	return s.peerAction != nil && s.peerAction("unload", w, r, model)
 }
 func (s *stubRouter) Shutdown(_ time.Duration) error { s.shutdownCalls.Add(1); return nil }
 func (s *stubRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {

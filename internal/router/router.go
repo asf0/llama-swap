@@ -59,6 +59,12 @@ type PeerRouter interface {
 	// ModelStates asks the peers for the state of their models, keyed by
 	// qualified model name. Models with no known state are left out.
 	ModelStates(ctx context.Context) map[string]PeerModelState
+
+	// LoadModel and UnloadModel ask the peer that serves model to load or
+	// unload it and relay the peer's answer. They report false, without
+	// writing a response, when model is not a peer model.
+	LoadModel(w http.ResponseWriter, r *http.Request, model string) bool
+	UnloadModel(w http.ResponseWriter, r *http.Request, model string) bool
 }
 
 // LocalRouter is a Router backed by local processes whose state can be

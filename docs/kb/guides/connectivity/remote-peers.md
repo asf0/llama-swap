@@ -83,6 +83,19 @@ list does not come from a llama-swap is not asked again until a restart or
 config reload. The state is shown in the UI only; `/v1/models` on this
 instance lists peer models without a status.
 
+## Loading and unloading peer models
+
+A peer model that shows a state also gets the load/unload button. It posts to
+this instance's `/api/models/load/<peer>/<model>` or
+`/api/models/unload/<peer>/<model>`, which relays the request to the peer and
+returns the peer's answer. A caller needs the model's grant, as for a request
+routed to it.
+
+- Pausing inference here does not stop a peer from loading its models.
+- "Unload all" still unloads local models only.
+- Loading needs a peer that has `POST /api/models/load/<model>`. A peer
+  without it answers 404 and the model stays stopped; unloading still works.
+
 ## What goes wrong
 
 - **A model is missing.** Check `GET /api/peers`: it shows when each catalog

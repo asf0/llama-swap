@@ -244,6 +244,13 @@ that would skip the check, and `TestServer_RoutersOnlyCalledFromRoute`
 fails. Startup preload is the one
 exception; it is internal and has no `Identity`.
 
+Two operator handlers act on a peer model without going through `route`,
+because they relay to the peer's own llama-swap API instead of proxying an
+inference request: `peerModelAction` (load and unload,
+`internal/server/apigroup.go`) and `servePeerLogStream`
+(`internal/server/log.go`). Both run on another host under this instance's
+peer `apiKey`, so each checks `Model` against the fully qualified name itself.
+
 ### Adding a grant kind
 
 1. Declare it in `grant/grant_<var>.go` with a doc comment saying what it

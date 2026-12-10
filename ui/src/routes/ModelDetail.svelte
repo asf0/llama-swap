@@ -1,7 +1,7 @@
 <script lang="ts">
   import { params } from "svelte-spa-router";
   import { models } from "../stores/api";
-  import { loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
+  import { hasState, loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
   import type { Model } from "../lib/types";
   import ModelLoadButton from "../components/ModelLoadButton.svelte";
   import CopyableId from "../components/CopyableId.svelte";
@@ -83,19 +83,19 @@
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-2">
-            {#if !model.peerID}
-              {#if modelOpenPath(model)}
-                <a
-                  href={modelOpenPath(model)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="text-muted-foreground hover:text-foreground"
-                  title="Open model UI"
-                  aria-label="Open model UI"
-                >
-                  <ExternalLink class="size-4" />
-                </a>
-              {/if}
+            {#if !model.peerID && modelOpenPath(model)}
+              <a
+                href={modelOpenPath(model)}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-muted-foreground hover:text-foreground"
+                title="Open model UI"
+                aria-label="Open model UI"
+              >
+                <ExternalLink class="size-4" />
+              </a>
+            {/if}
+            {#if hasState(model)}
               <ModelLoadButton {model} size="sm" />
             {/if}
           </div>

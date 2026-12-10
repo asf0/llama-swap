@@ -16,7 +16,8 @@
   let iconSize = $derived(size === "sm" ? "size-3.5" : "size-4");
   let busy = $derived(model.state === "starting" || model.state === "stopping");
   // Loading is rejected while inference is paused; unloading still works.
-  let pausedLoad = $derived($inferencePaused && model.state !== "ready");
+  // The pause is this instance's own: a peer still loads its models.
+  let pausedLoad = $derived(!model.peerID && $inferencePaused && model.state !== "ready");
 </script>
 
 <button
