@@ -31,7 +31,11 @@ peers:
 			"owned_by":       "kitchen-owner",
 			"status":         map[string]any{"value": "loaded"},
 			"meta": map[string]any{
-				"llamaswap": map[string]any{"type": "model", "modelID": "qwen", "family": "qwen"},
+				"llamaswap": map[string]any{
+					"type": "model", "modelID": "qwen", "family": "qwen",
+					"uiUrl": "/backend/ui/", "serverUI": true,
+					"loadingProgress": 0.42, "loadingMessage": "loading tensors",
+				},
 			},
 		}},
 	})

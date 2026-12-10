@@ -638,12 +638,14 @@ func peerCatalogRecord(fqn, peerID, modelID string, record map[string]any, creat
 	rec.Status = nil
 
 	// Keep the peer's custom metadata but drop fields that describe the
-	// model in the peer's own namespace.
+	// model in the peer's own namespace, its UI links, which point at the
+	// peer's host, and loading progress, which is as stale as the status.
 	llamaSwap := map[string]any{}
 	if peerMeta, ok := rec.Meta["llamaswap"].(map[string]any); ok {
 		for key, value := range peerMeta {
 			switch key {
-			case "type", "modelID", "peerID", "strategy":
+			case "type", "modelID", "peerID", "strategy",
+				"uiUrl", "serverUI", "loadingProgress", "loadingMessage":
 				continue
 			}
 			llamaSwap[key] = value
