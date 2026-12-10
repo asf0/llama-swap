@@ -14,6 +14,7 @@
   import type { Model } from "../lib/types";
   import { isComposingKey } from "../lib/ime";
   import { groupModelsByPeer, peerLocalModelID } from "../lib/modelUtils";
+  import { hasState } from "../stores/modelLoad";
   import ConnectionStatus from "./ConnectionStatus.svelte";
   import MiddleTruncate from "./MiddleTruncate.svelte";
 
@@ -118,8 +119,11 @@
     >
       {#snippet child({ props })}
         <a href="/models/{encodeURIComponent(model.id)}" use:link {...props} title={model.id}>
-          <!-- Peer models have no load state to show, and are listed under their peer. -->
+          <!-- Peer models are listed under their peer, with a state only when the peer reports one. -->
           {#if model.peerID}
+            {#if hasState(model)}
+              <span class={`size-2 shrink-0 rounded-full ${dotClass[statusDotColor(model)]}`}></span>
+            {/if}
             <MiddleTruncate text={peerLocalModelID(model)} class="flex-1" />
           {:else}
             <span class={`size-2 shrink-0 rounded-full ${dotClass[statusDotColor(model)]}`}></span>

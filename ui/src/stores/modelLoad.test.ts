@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadingMessage, loadingPercent } from "./modelLoad";
+import { hasState, loadingMessage, loadingPercent } from "./modelLoad";
 import type { Model } from "../lib/types";
 
 function model(fields: Partial<Model>): Model {
@@ -26,5 +26,18 @@ describe("loadingMessage", () => {
     expect(loadingMessage(model({ state: "starting", loadingMessage: "loading tensors" }))).toBe("loading tensors");
     expect(loadingMessage(model({ state: "ready", loadingMessage: "loading tensors" }))).toBe("");
     expect(loadingMessage(model({ state: "starting" }))).toBe("");
+  });
+});
+
+describe("hasState", () => {
+  it("is true for every local model", () => {
+    expect(hasState(model({ state: "stopped" }))).toBe(true);
+  });
+
+  it("is true for a peer model only when its peer reports a state", () => {
+    expect(hasState(model({ peerID: "kitchen", state: "ready" }))).toBe(true);
+    expect(hasState(model({ peerID: "kitchen", state: "stopped" }))).toBe(true);
+    expect(hasState(model({ peerID: "openrouter", state: "" as Model["state"] }))).toBe(false);
+    expect(hasState(undefined)).toBe(false);
   });
 });

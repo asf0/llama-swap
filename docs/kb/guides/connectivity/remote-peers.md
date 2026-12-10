@@ -70,6 +70,19 @@ the peer's `apiKey`. Only the model's own log is relayed; the peer's `proxy`,
 `upstream` and `http` streams stay on the peer. A caller needs the model's
 grant, as for a request routed to it.
 
+## Peer model state
+
+While the dashboard is open, this instance reads each llama-swap peer's
+`/v1/models` (or its `catalog.path`) about every 10 seconds and shows whether
+each peer model is ready, starting, stopping or stopped, with the peer's
+loading progress. Peers are not asked while no dashboard is open.
+
+A peer model shows no state when its peer reports none: an API provider, a
+peer that is offline, or one that has not answered yet. A peer whose model
+list does not come from a llama-swap is not asked again until a restart or
+config reload. The state is shown in the UI only; `/v1/models` on this
+instance lists peer models without a status.
+
 ## What goes wrong
 
 - **A model is missing.** Check `GET /api/peers`: it shows when each catalog

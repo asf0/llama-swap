@@ -16,7 +16,7 @@
     setActiveProfile,
     pendingProfileSwitch,
   } from "../stores/api";
-  import { loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
+  import { hasState, loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
   import {
     showUnlistedModels as showUnlisted,
     showCapabilityTags,
@@ -211,7 +211,7 @@
   {@const percent = loadingPercent(model)}
   {@const message = loadingMessage(model)}
   <div class={`hover:bg-muted/50 relative flex items-center gap-3 py-2.5 pr-3 sm:pr-4 ${indented ? "pl-9 sm:pl-10" : "pl-3 sm:pl-4"}`}>
-    {#if !model.peerID}
+    {#if hasState(model)}
       <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(model)}`}></span>
     {/if}
     <a
@@ -466,7 +466,7 @@
             {#each mappings as [modelID, target] (modelID)}
               {@const targetModel = target ? findModel(target) : undefined}
               <div class="hover:bg-muted/50 flex items-center gap-3 px-3 py-2.5 sm:px-4 has-[>button]:py-1.5">
-                {#if targetModel && !targetModel.peerID}
+                {#if targetModel && hasState(targetModel)}
                   <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(targetModel)}`} role="img" aria-label={`Model ${targetModel.state}`}></span>
                 {/if}
                 <span class="max-w-[45%] truncate text-sm font-medium">{modelID}</span>

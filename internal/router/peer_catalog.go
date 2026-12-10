@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"time"
 
@@ -261,7 +262,12 @@ func (r *Peer) fetchCatalog(member *peerMember, peer config.PeerConfig) ([]byte,
 	ctx, cancel := context.WithTimeout(r.shutdownCtx, timeout)
 	defer cancel()
 
-	u := peer.ProxyURL.JoinPath(peer.Catalog.Path)
+	return fetchModelList(ctx, member, peer.ProxyURL.JoinPath(peer.Catalog.Path))
+}
+
+// fetchModelList requests a model list from a peer through the peer's own
+// transport and with its API key.
+func fetchModelList(ctx context.Context, member *peerMember, u *url.URL) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, err

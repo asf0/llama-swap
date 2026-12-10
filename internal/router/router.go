@@ -55,6 +55,10 @@ type PeerRouter interface {
 	// runs it. It reports false, without writing a response, when model is
 	// not a peer model.
 	LogStream(w http.ResponseWriter, r *http.Request, model string) bool
+
+	// ModelStates asks the peers for the state of their models, keyed by
+	// qualified model name. Models with no known state are left out.
+	ModelStates(ctx context.Context) map[string]PeerModelState
 }
 
 // LocalRouter is a Router backed by local processes whose state can be

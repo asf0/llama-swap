@@ -86,6 +86,8 @@ type Server struct {
 	local router.LocalRouter
 	peer  router.PeerRouter
 
+	peerStates peerStateWatch
+
 	mux     *http.ServeMux
 	handler http.Handler
 	// routeAccess maps each route pattern to the grant it needs, "" for the

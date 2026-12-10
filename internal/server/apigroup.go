@@ -196,6 +196,11 @@ func (s *Server) modelStatus() []apiModel {
 	for peerID := range s.cfg.Peers {
 		for _, modelID := range s.cfg.PeerModelIDs(peerID) {
 			m := apiModel{Id: config.PeerModelFQN(peerID, modelID), PeerID: peerID}
+			if st, ok := s.peerModelState(m.Id); ok {
+				m.State = st.State
+				m.LoadingProgress = st.LoadingProgress
+				m.LoadingMessage = st.LoadingMessage
+			}
 			if record, ok := s.cfg.PeerModelRecord(peerID, modelID); ok {
 				m.Name, _ = record["name"].(string)
 				m.Description, _ = record["description"].(string)
@@ -784,6 +789,8 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 			event.On(func(e swaputil.ModelCapabilitiesChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.ConfigFileChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.PeerCatalogChangedEvent) { sendModels() }),
+			event.On(func(e swaputil.PeerStateChangedEvent) { sendModels() }),
+			s.watchPeerStates(),
 			event.On(func(e swaputil.ProfileChangedEvent) {
 				sendProfile()
 				sendModels()

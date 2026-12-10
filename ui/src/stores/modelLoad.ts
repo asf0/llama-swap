@@ -45,6 +45,13 @@ export function onToggleLoad(m: Model): void {
   }
 }
 
+// hasState is false for a peer model whose peer reports no state for it: an
+// API provider, or a peer that has not answered yet. Such a model has no
+// status to show and nothing to load or unload.
+export function hasState(m: Model | undefined): boolean {
+  return !!m && (!m.peerID || !!m.state);
+}
+
 // loadingPercent is the reported loading progress as a whole percentage, or
 // undefined when the model is not starting or its upstream reports none. It
 // rounds down so a load that is not finished never shows 100%.

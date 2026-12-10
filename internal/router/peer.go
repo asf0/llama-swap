@@ -46,6 +46,9 @@ type peerMember struct {
 	// catalog loop; concurrent callers share it. Guarded by refreshMu.
 	refreshMu sync.Mutex
 	pending   *catalogRefresh
+	// stateless is set once the peer answers a model list with no llama-swap
+	// entry in it: it is not a llama-swap, and is not asked for state again.
+	stateless atomic.Bool
 }
 
 type Peer struct {
